@@ -10,14 +10,15 @@
   <img src="https://img.shields.io/badge/license-MIT-0e0e10?style=flat-square&labelColor=0e0e10&color=f7854f">
 </p>
 
-Your MacBook's notch tells you when Claude Code is done. When Claude finishes,
-or stops to ask for a permission, the notch grows into a black panel and
-Clawd pops out of it: **Claude is done**, or **Claude needs you**. Touch the
-mouse, the trackpad or a key and it tucks back in.
+Claude Code in your MacBook's notch. While Claude works, the notch widens a
+little and Clawd types, reads or searches along with it. When Claude wants to
+use a tool, you **allow or deny it right there**. And when it finishes, the
+notch grows and Clawd hops out: **Claude is done**. Touch the mouse, the
+trackpad or a key and it tucks back in.
 
-Nothing stays running. No app in the menu bar, no Dock icon, nothing
-eating memory while you wait. A Claude Code hook starts it, it shows itself
-and it quits.
+Nothing stays running once Claude stops. No app in the menu bar, no Dock
+icon: a Claude Code hook starts it and it quits when there's nothing left to
+show.
 
 <p align="center">
   <img src="docs/demo.gif" alt="The notch grows to say 'Claude is done', tucks back in, then grows again to say 'Claude needs you · Permission to use Bash'" width="560">
@@ -46,10 +47,12 @@ spot on the screen nothing else uses:
 
 - **Hard to miss, easy to dismiss.** It stays until you touch something,
   so you see it when you come back. Move the mouse and it's gone.
-- **Two different messages.** "Done" and "needs you" aren't the same
-  thing: the second one says what Claude is waiting for, in orange.
-- **Costs nothing while idle.** There's no background process. Each
-  notification is a fresh process that lives a few seconds.
+- **Answer without switching windows.** You see the exact command or edit,
+  and Allow or Deny it from the notch. The terminal asks at the same time:
+  answer wherever you like.
+- **A glance is enough.** Clawd shows what kind of thing Claude is doing,
+  and next to it, how long it's been at it.
+- **Costs nothing while idle.** It lives as long as Claude's turn, and quits.
 - **No permissions.** It doesn't need Accessibility, Input Monitoring or
   anything else: it only asks macOS how long ago the last input was.
 
@@ -64,7 +67,7 @@ Inside Claude Code:
 /plugin install notch-yet@notch-yet
 ```
 
-That's all: the plugin brings the hooks with it, and a ready-built
+You need Claude Code 2.1.335 or later. That's all: the plugin brings the hooks with it, and a ready-built
 universal binary (Apple Silicon and Intel). New sessions will use it. To
 remove it, `/plugin uninstall notch-yet`.
 
@@ -77,7 +80,7 @@ brew install alexcalatyd/tap/notch-yet
 notch-yet install-hooks
 ```
 
-`install-hooks` adds the two hooks to `~/.claude/settings.json` (it keeps a
+`install-hooks` adds the hooks to `~/.claude/settings.json` (it keeps a
 copy in `settings.json.bak`). `notch-yet uninstall-hooks` takes them out.
 
 ### From source
@@ -98,13 +101,22 @@ There's nothing to do: keep using Claude Code as usual.
 
 | When | You see |
 |---|---|
+| Claude is working | A slightly wider notch: Clawd thinking, typing, reading or searching, and the time since you asked |
+| Claude asks for a permission | **Claude wants to use Bash**, the whole command, and **Deny** / **Allow** |
+| Claude has a question or a plan | **Claude has a question**, with Clawd waving: answer it in the terminal |
 | Claude finishes its turn | **Claude is done** and the project's folder, with Clawd hopping |
-| Claude asks for a permission or a question | **Claude needs you** and what it's waiting for, with Clawd waving |
 
-It hides when you move the mouse, click, scroll or press a key. Anything
+**Permissions** stay until you answer them, here or in the terminal. If there
+are several they queue up, oldest first. The buttons take 0.7 s to wake up, so
+you can't allow something by accident because it appeared under your cursor.
+If you start typing in Claude's terminal, the panel shrinks out of the way;
+click it to bring it back. Runs with nobody watching (`claude -p`) are never
+left waiting for a click.
+
+**Notices** hide when you move the mouse, click, scroll or press a key. Anything
 during the first 0.8 s doesn't count, so it won't vanish just because you
-were already moving. A new notification replaces the one on screen instead
-of stacking.
+were already moving. With several sessions open, permissions go first,
+then notices, then whoever is working.
 
 You can also show it yourself, which is handy for scripts:
 
@@ -134,6 +146,8 @@ Set them as environment variables, for example in the `env` block of
 | `NOTCH_YET_LANG` | your system's | `en` or `es` |
 | `NOTCH_YET_SOUND` | off | Plays a system sound, any name from `/System/Library/Sounds` (`Glass`, `Pop`, `Hero`…) |
 | `NOTCH_YET_TIMEOUT` | `3600` | Seconds before it hides by itself if you're away |
+| `NOTCH_YET_WORKING` | on | `off`: don't show Clawd while Claude works |
+| `NOTCH_YET_ASK` | on | `off`: answer permissions only in the terminal |
 
 ## Tested on
 
@@ -150,36 +164,40 @@ Set them as environment variables, for example in the `env` block of
 
 ```mermaid
 flowchart TD
-    CC([Claude Code]) -->|"Stop · Notification hook\nJSON on stdin"| L["notch-yet done | need"]
-    L -->|"starts detached, exits at once"| UI["notch-yet --show\nNSPanel over the notch"]
-    UI -->|"polls last input every 0.1 s"| IN([Mouse · trackpad · keyboard])
-    IN -->|"any input after 0.8 s"| Q([Tucks back in and quits])
+    CC([Claude Code]) -->|"hooks\nJSON on stdin"| H["notch-yet hook"]
+    H -->|"writes what each session is doing"| F[("private temp folder")]
+    H -->|"starts it if it isn't there"| UI["notch-yet --ui\nNSPanel over the notch"]
+    F --> UI
+    UI -->|"Allow / Deny"| F
+    F -->|"decision, to the hook that's waiting"| CC
+    UI -->|"nothing left to show"| Q([Quits])
 
     classDef brand fill:#0e0e10,stroke:#f7854f,color:#ffd9c7
-    class L,UI brand
+    class H,UI brand
 ```
 
-- `Sources/main.swift` — the whole thing in one file: the launcher, the
-  panel, the notch shape, Clawd and the hook installer. Compiled with
-  `swiftc`, no Xcode project.
+- `Sources/main.swift` — settings, commands and the hook installer.
+- `Sources/Hook.swift` — what each hook does, and the permission that waits.
+- `Sources/Store.swift` — the files hooks and notch share.
+- `Sources/Notch.swift` — the panel, its shape and what it shows when.
+- `Sources/Clawd.swift` — Clawd and its props, pixel by pixel.
 - `bin/notch-yet` — the ready-built universal binary the plugin uses.
-- `hooks/hooks.json` and `.claude-plugin/` — the plugin: the two hooks and
+- `hooks/hooks.json` and `.claude-plugin/` — the plugin: the hooks and
   its manifest.
-- `build.sh` — builds `bin/notch-yet`; `--install` also copies it to
-  `~/.local/bin` and adds the hooks.
+- `build.sh` — builds `bin/notch-yet` with `swiftc`, no Xcode project;
+  `--install` also copies it to `~/.local/bin` and adds the hooks.
 - `tools/` — `icon.swift` draws the plugin icon; `demo-backdrop.swift`
   covers the top of the screen with a neutral background to record the
   demo.
 
 <details>
-<summary><b>Why it quits straight away when the hook calls it</b></summary>
+<summary><b>Why it doesn't slow Claude down</b></summary>
 <br>
 
-Claude Code waits for a hook's command to finish. So `notch-yet done` only
-reads the hook's JSON from stdin (to get the project folder and the
-message), starts a second copy of itself with `--show` in its own session,
-with no pipes attached, and exits. Claude carries on at once; the second
-copy draws the notch.
+The hooks that run on every tool are `async`: Claude Code doesn't wait for
+them, and each one takes about 10 ms to write a small file and quit. The
+notch is a separate process that reads those files. Only a permission blocks,
+and there Claude was going to wait for you anyway.
 
 </details>
 
@@ -188,7 +206,7 @@ copy draws the notch.
 <br>
 
 Watching the mouse or the keyboard directly needs Accessibility or Input
-Monitoring. Notch Yet doesn't watch them: every tenth of a second it asks
+Monitoring. Notch Yet doesn't watch them: while a notice is up it asks
 `CGEventSource.secondsSinceLastEventType` how long ago the last input of
 any kind was. If that's more recent than when the notch appeared, you're
 back.
